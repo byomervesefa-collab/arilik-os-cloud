@@ -532,7 +532,35 @@ let syncBusy=false;
 let syncPending=false;
 let lastRemoteHash="";
 function setSyncStatus(text,kind="") { const el=document.getElementById("syncStatus"); if(!el) return; el.textContent=text; el.className="notice"+(kind?" "+kind:""); }
-function localSaveOnly(){const data=JSON.stringify(db); if(window.safeStorage){window.safeStorage.set(KEY,data)}else{try{localStorage.setItem(KEY,data)}catch(e){console.warn(e)}}}
+function save(){
+  const data=JSON.stringify(db);
+
+  try{
+    if(window.safeStorage){
+      window.safeStorage.set(KEY,data);
+    }else{
+      localStorage.setItem(KEY,data);
+    }
+  }catch(e){
+    console.warn(e);
+  }
+
+  fetch("/api/state",{
+    method:"PUT",
+    headers:{"content-type":"application/json"},
+    body:JSON.stringify({data:db})
+  })
+  .then(r=>{
+    if(!r.ok) throw new Error("Bulut kaydı başarısız");
+    return r.json();
+  })
+  .then(()=>{
+    console.log("☁️ Veriler D1'e kaydedildi.");
+  })
+  .catch(e=>{
+    console.warn("☁️ Bulut kayıt hatası:",e);
+  });
+}
 function save(){ localSaveOnly(); queueRemoteSave(); }
 function queueRemoteSave(){ clearTimeout(syncTimer); syncTimer=setTimeout(()=>syncNow(false),450); }
 async function syncNow(forcePull=false){
@@ -1097,6 +1125,39 @@ function setFormDatesOnce(){
   ["iDate","fDate","fStart","tDate","cDate","hDate","rDate"].forEach(id=>{if(document.getElementById(id))document.getElementById(id).value=today()});
 }
 setFormDatesOnce();renderAll();
+  async function syncFromCloud(){
+  try{
+    const response=await fetch("/api/state",{
+      method:"GET",
+      cache:"no-store"
+    });
+
+    if(!response.ok){
+      throw new Error("Bulut verisi okunamadı");
+    }
+
+    const result=await response.json();
+
+    if(result.exists && result.data){
+      db=mergeDB(result.data);
+      saveRecovered(db);
+      renderAll();
+      console.log("☁️ Güncel veriler buluttan yüklendi.");
+    }else{
+      await fetch("/api/state",{
+        method:"PUT",
+        headers:{"content-type":"application/json"},
+        body:JSON.stringify({data:db})
+      });
+
+      console.log("☁️ İlk veriler buluta gönderildi.");
+    }
+  }catch(error){
+    console.warn("☁️ Bulut senkronizasyonu başarısız:",error);
+  }
+}
+
+syncFromCloud();
 pullRemoteOnStart();
 window.addEventListener("focus",()=>pullRemoteOnStart());
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)pullRemoteOnStart()});
